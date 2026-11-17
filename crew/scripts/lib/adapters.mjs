@@ -44,7 +44,7 @@ function scanModel(obj) {
   return found;
 }
 
-const RESUME_REJECT = /(unknown|no stored|not found|does not exist|refus|cannot (resume|adopt)|no such|invalid).{0,40}session|session.{0,40}(unknown|not found|does not exist|refus|missing|invalid)|找不到.{0,6}会话|会话.{0,10}(不存在|找不到)/i;
+const RESUME_REJECT = /already owned by an active write handle|(unknown|no stored|not found|does not exist|refus|cannot (resume|adopt)|no such|invalid).{0,40}session|session.{0,40}(unknown|not found|does not exist|refus|missing|invalid)|找不到.{0,6}会话|会话.{0,10}(不存在|找不到)/i;
 
 // ---------------- codex（审核） ----------------
 

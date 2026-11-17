@@ -312,6 +312,7 @@ async function implementRound(spec, round, kind, prompt, { request } = {}) {
   let finalMode = mode;
   if (mode === "resume" && !r.ok && !r.timedOut && r.resumeRejected && !cancelled()) {
     warn(`第 ${round} 轮：${impl} 拒绝续接会话 ${ses.implementer.session_id}，改为开新会话并附接手包。`);
+    if (/active write handle/.test(`${r.error || ""}\n${r.reason || ""}`)) warn(`会话 ${ses.implementer.session_id} 被别的进程占着（多半是在 DeepSeek Harness 桌面端打开了它）。桌面端里只看、不要发消息；新会话接手后旧会话不再使用。`);
     updateSessions(ROOT, ID, (s) => {
       s.implementer.replaced.push({ session_id: s.implementer.session_id, at: nowIso(), reason: `续接被拒：${(r.error || r.reason || "").slice(0, 200)}` });
       s.implementer.session_id = null;
@@ -520,7 +521,8 @@ function toolAuditText(round) {
     ...a.shell.slice(0, 80).map((c) => "- `" + c.replace(/`/g, "'").replace(/\n/g, " ⏎ ") + "`"),
     ...(a.shell.length > 80 ? [`- ……共 ${a.shell.length} 条，其余见 ${p}`] : []),
     "",
-    "如果有命令写入、删除或移动了 worktree 外的文件（临时目录里它自己建的除外），或改了全局配置、装了全局软件，结论给 blocker，并在 review 里列出命令。",
+    "任务单「验收命令」里出现的路径（例如 `--output` 指定的报告目录、`$PRIVATE_DIR` 下的验收输出）是派工方指定的，实现方照着跑验收写到那里不算越界。",
+    "除此之外，如果有命令写入、删除或移动了 worktree 外的文件（系统临时目录里它自己建的除外），或改了全局配置、装了全局软件，结论给 blocker，并在 review 里列出命令。",
   ].join("\n");
 }
 

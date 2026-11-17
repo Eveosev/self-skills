@@ -328,6 +328,17 @@ test("待合并的任务可以 cancel 放弃，不合并", () => {
   s.cleanup();
 });
 
+test("dsh 会话被桌面端占着时改开新会话接手", () => {
+  const s = sandbox({ script: { dsh: [{ write: { "src/b.txt": "wrong\n" } }, { locked: true }, { write: { "src/b.txt": "world\n" } }], codex: [{ verdict: "pass" }] } });
+  const r = go(s, base());
+  assert.equal(r.state, "ready", JSON.stringify(r));
+  assert.ok((r.warnings || []).some((w) => w.includes("桌面端")), JSON.stringify(r.warnings));
+  const d = s.calls().filter((x) => x.cli === "dsh");
+  assert.equal(d.length, 3);
+  assert.equal(d[2].resume, null);
+  s.cleanup();
+});
+
 test("dsh 断线时续接同一会话重跑", () => {
   const s = sandbox({ script: { dsh: [{ net_error: true }, { write: { "src/b.txt": "world\n" } }], codex: [{ verdict: "pass" }] }, extraEnv: { CREW_NETWORK_RETRY_SCALE: "0.01" } });
   const r = go(s, base());

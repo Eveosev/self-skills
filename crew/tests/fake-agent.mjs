@@ -131,6 +131,9 @@ export function runFake(cli) {
     else console.log(JSON.stringify({ type: "turn.completed", usage: { input_tokens: 10, output_tokens: 5 } }));
     const o = flag(args, "-o");
     if (o) writeFileSync(o, text);
+  } else if (cli === "dsh" && step.locked && resume) {
+    console.error(`dsh: session "${resume}" is already owned by an active write handle`);
+    process.exit(1);
   } else if (cli === "dsh" && step.net_error) {
     console.log(JSON.stringify({ type: "session", sessionId: sid }));
     console.error("dsh: TIMEOUT: Request timed out.");
