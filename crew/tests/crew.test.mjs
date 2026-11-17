@@ -300,6 +300,23 @@ test("zcode 写到 worktree 外算越界并返工；shell 命令交给审核方�
   s.cleanup();
 });
 
+test("worktree_dir 可以放在仓库外；会话第一行是 [crew] 卡名，方便桌面端认", () => {
+  const s = sandbox({ script: { dsh: [{ write: { "src/b.txt": "world\n" } }], codex: [{ verdict: "pass" }] } });
+  const wtRoot = join(s.dir, "visible-worktrees");
+  mkdirSync(join(s.dir, "home"), { recursive: true });
+  writeFileSync(join(s.dir, "home", "config.json"), JSON.stringify({ worktree_dir: wtRoot }));
+  const r = go(s, base({ title: "T99 测试卡" }));
+  assert.equal(r.state, "ready", JSON.stringify(r));
+  assert.ok(existsSync(join(wtRoot, "t1", "src", "b.txt")));
+  const d = s.calls().find((x) => x.cli === "dsh");
+  assert.ok(d.prompt.startsWith("[crew] T99 测试卡"), d.prompt.slice(0, 80));
+  const c = s.calls().find((x) => x.cli === "codex");
+  assert.ok(c.prompt.startsWith("[crew 审核] T99 测试卡 · 第 1 轮"), c.prompt.slice(0, 80));
+  const m = s.run(["merge", "t1", "--yes"]);
+  assert.equal(m.ok, true, JSON.stringify(m));
+  s.cleanup();
+});
+
 test("待合并的任务可以 cancel 放弃，不合并", () => {
   const s = sandbox({ script: { dsh: [{ write: { "src/b.txt": "world\n" } }], codex: [{ verdict: "pass" }] } });
   const r = go(s, base());

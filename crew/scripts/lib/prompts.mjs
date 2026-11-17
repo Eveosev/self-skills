@@ -31,9 +31,17 @@ export function taskBlock(spec) {
 }
 
 // 第一轮：完整任务说明
+// 会话标题：dsh、zcode、codex 的桌面端都按第一条消息的开头给会话起名，第一行放「任务号＋卡名＋角色」方便认。
+export function sessionTitle(spec, role, round) {
+  const name = String((spec && (spec.title || spec.id)) || "任务").replace(/\s+/g, " ").trim();
+  return `[crew${role === "review" ? " 审核" : ""}] ${name}${round ? ` · 第 ${round} 轮` : ""}`;
+}
+
 export function implementPrompt(spec, { worktree, branch }) {
   const extra = Object.keys(spec.extra || {}).length ? ["", "## 任务单里的其他字段", "```json", JSON.stringify(spec.extra, null, 2), "```"] : [];
   return [
+    sessionTitle(spec, "implement"),
+    "",
     "你是被派来完成一个明确编码任务的 Agent。只做任务单里写的事，做完按报告格式汇报。",
     "",
     "## 任务",
@@ -163,9 +171,10 @@ function readRubric(root, rubric) {
   return existsSync(p) ? readFileSync(p, "utf8") : null;
 }
 
-export function reviewPrompt({ kind, root, spec, materials, focus, rubric, previous, resumed = false }) {
+export function reviewPrompt({ kind, root, spec, materials, focus, rubric, previous, resumed = false, round = null }) {
   const rubricText = readRubric(root, rubric);
   return [
+    ...(spec ? [sessionTitle(spec, "review", round), ""] : []),
     "你是只读审核方。不要修改任何文件，不要运行会改动文件、提交或推送的命令；可以读文件、可以跑只读的命令（如 git diff、git log、测试列表）。",
     ...(resumed && previous
       ? ["", `## 这是复审`, `实现方按你上一轮的意见（结论：${VERDICT_LABEL[previous.verdict] || previous.verdict}）改过了。你上一轮的审核就在这个对话里，不再重贴。请先逐条核对上一轮的问题有没有解决，再看这轮改动有没有新问题。下面是最新的材料。`]

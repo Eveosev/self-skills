@@ -486,7 +486,7 @@ async function reviewTask(spec, round, check, previous, { fresh = false } = {}) 
   };
   const ses = loadSessions(ROOT, ID);
   const canResume = Boolean(previous && !fresh && config.codex.review_resume && ses.reviewer && ses.reviewer.session_id);
-  const prompt = reviewPrompt({ kind: "task", root: ROOT, spec, materials, focus: spec.review.focus, rubric: spec.review.rubric, previous: fresh ? null : previous, resumed: canResume });
+  const prompt = reviewPrompt({ kind: "task", root: ROOT, spec, materials, focus: spec.review.focus, rubric: spec.review.rubric, previous: fresh ? null : previous, resumed: canResume, round });
   return runReview({ rd, prompt, cwd: wt, mode: canResume ? "resume" : "new", sessionId: canResume ? ses.reviewer.session_id : null, spec, round, guardDir: WT });
 }
 

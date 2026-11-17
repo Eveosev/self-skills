@@ -159,6 +159,7 @@ codex 在只读沙箱里跑。审 crew worktree（审核前是干净的）时如
 
 | 键 | 默认 | 说明 |
 |---|---|---|
+| `worktree_dir` | `.crew/worktrees` | 任务 worktree 放哪；可以写仓库外的绝对路径（桌面端的文件选择框选不了隐藏目录 `.crew` 时用）。改它之前先把在跑的任务收尾，已有任务按新路径找不到 worktree |
 | `max_parallel` | 3 | 全仓库同时跑的实现任务数 |
 | `per_implementer_parallel` | `{dsh: 3, zcode: 2}` | 每个实现方的上限 |
 | `max_rework` / `timeout_minutes` | 2 / 30 | 任务单没写时的默认值 |
@@ -177,3 +178,5 @@ codex 在只读沙箱里跑。审 crew worktree（审核前是干净的）时如
 | `bigproj.script` | 自动找 | bigproj 脚本路径 |
 
 环境变量（测试或临时换可执行文件）：`CREW_HOME`（默认 `~/.crew`）、`CREW_CODEX_BIN`、`CREW_DSH_BIN`、`CREW_ZCODE_BIN`、`CREW_BIGPROJ_SCRIPT`、`CREW_LARK_BIN`、`CREW_DSH_PROVIDER_SOURCE`。
+
+会话标题：实现会话的第一条消息第一行是 `[crew] <卡名>`，审核是 `[crew 审核] <卡名> · 第 N 轮`；dsh、zcode、codex 桌面端按它给会话起名。
