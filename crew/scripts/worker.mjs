@@ -2,6 +2,7 @@
 // 后台 worker：一个任务（或一次审核）一个进程，由 crew dispatch / continue / retry / review 启动。
 // 流程：实现 → 范围检查 → 验收 → 提交 → 审核 → 返工（最多 max_rework 次）→ 待合并 / 待决定。
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { adapter, dshPatch, isNetworkError, zcode } from "./lib/adapters.mjs";
 import { updateDevRecord } from "./lib/bigproj.mjs";
@@ -367,7 +368,7 @@ function zcodeToolAudit(sessionId, wt, rd) {
       const p = inp.file_path || inp.path || inp.notebook_path || inp.filePath;
       if (typeof p === "string" && p) {
         const abs = realpathOr(isAbsolute(p) ? p : join(wt, p));
-        if (abs !== root && !abs.startsWith(root + "/")) outside.push(p);
+        if (abs !== root && !abs.startsWith(root + "/") && !inTempDir(abs)) outside.push(p);
       }
     } else if (SHELL_TOOLS.test(c.name || "")) {
       shell.push(String(inp.command || inp.cmd || JSON.stringify(inp)).slice(0, 400));
@@ -376,6 +377,12 @@ function zcodeToolAudit(sessionId, wt, rd) {
   const audit = { session: sessionId, calls: calls.length, outside_writes: [...new Set(outside)], shell };
   writeJSON(join(rd, "tool-audit.json"), audit);
   return audit;
+}
+
+// 系统临时目录不算越界：任务单允许实现方在那里放调试脚本、草稿
+function inTempDir(abs) {
+  const roots = [tmpdir(), "/tmp", "/private/tmp", "/var/folders", "/private/var/folders"].map((d) => realpathOr(d));
+  return roots.some((r) => abs === r || abs.startsWith(r + "/"));
 }
 
 function realpathOr(p) {

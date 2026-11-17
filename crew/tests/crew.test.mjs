@@ -282,8 +282,8 @@ test("zcode 写到 worktree 外算越界并返工；shell 命令交给审核方�
   const s = sandbox({
     script: {
       zcode: [
-        { write: { "src/b.txt": "wrong\n" }, tool_calls: [{ name: "Write", input: { file_path: "/tmp/crew-test-outside.txt", content: "x" } }] },
-        { write: { "src/b.txt": "world\n" }, tool_calls: [{ name: "Write", input: { file_path: "src/b.txt", content: "world" } }, { name: "Bash", input: { command: "ls ~/.ssh" } }] },
+        { write: { "src/b.txt": "wrong\n" }, tool_calls: [{ name: "Write", input: { file_path: "/Users/Shared/crew-test-outside.txt", content: "x" } }] },
+        { write: { "src/b.txt": "world\n" }, tool_calls: [{ name: "Write", input: { file_path: "src/b.txt", content: "world" } }, { name: "Write", input: { file_path: "/tmp/crew-scratch/debug.py", content: "x" } }, { name: "Bash", input: { command: "ls ~/.ssh" } }] },
       ],
       codex: [{ verdict: "pass" }],
     },
