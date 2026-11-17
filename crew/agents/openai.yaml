@@ -1,0 +1,4 @@
+interface:
+  display_name: "Crew Dispatch"
+  short_description: "把有明确任务单的实现派给 dsh / zcode（各自 worktree），让 codex 只读审核代码、方案和文档；并行、等结果、自动返工、合并"
+  default_prompt: "使用 $crew 看一下当前仓库里所有 crew 任务的状态，把待合并和待决定的讲给我。"
