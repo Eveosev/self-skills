@@ -207,7 +207,7 @@ export function dshPatch(spec, config) {
 }
 
 // codex 连不上服务时的报错（不是任务本身失败），crew 会整次重跑。
-const NETWORK_ERROR = /(Reconnecting\.\.\.|request timed out|stream disconnected|tls handshake|error sending request|waiting for network|connection (reset|refused|closed)|network is unreachable|dns error|failed to connect)/i;
+const NETWORK_ERROR = /(Reconnecting\.\.\.|request timed out|connection error|ECONNRESET|ETIMEDOUT|socket hang up|stream disconnected|tls handshake|error sending request|waiting for network|connection (reset|refused|closed)|network is unreachable|dns error|failed to connect)/i;
 export function isNetworkError(text) {
   return NETWORK_ERROR.test(String(text || ""));
 }

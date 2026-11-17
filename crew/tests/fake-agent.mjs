@@ -131,6 +131,10 @@ export function runFake(cli) {
     else console.log(JSON.stringify({ type: "turn.completed", usage: { input_tokens: 10, output_tokens: 5 } }));
     const o = flag(args, "-o");
     if (o) writeFileSync(o, text);
+  } else if (cli === "dsh" && step.net_error) {
+    console.log(JSON.stringify({ type: "session", sessionId: sid }));
+    console.error("dsh: TIMEOUT: Request timed out.");
+    process.exit(1);
   } else if (cli === "dsh") {
     const reply = step.reply || "### 改了哪些文件\n- 见 diff\n\n### 跑了哪些命令、结果\n- 无\n\n### 没做完或被挡住的地方\n无";
     console.log(JSON.stringify({ type: "session", sessionId: sid, model: step.model || "deepseek-v4.1-flash-mb" }));

@@ -48,6 +48,9 @@ export const DEFAULTS = {
     model: "deepseek-v4.1-flash-mb",
     reasoning_effort: "max",
     api_key_env: "LLM_CENTER_API_KEY",
+    // llm-center 断线（Connection error / Request timed out）时续接同一会话重跑的次数和等待秒数
+    network_retries: 2,
+    network_retry_delays_s: [30, 90],
     extra_args: [],
   },
   zcode: {

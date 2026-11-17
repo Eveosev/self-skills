@@ -328,6 +328,17 @@ test("待合并的任务可以 cancel 放弃，不合并", () => {
   s.cleanup();
 });
 
+test("dsh 断线时续接同一会话重跑", () => {
+  const s = sandbox({ script: { dsh: [{ net_error: true }, { write: { "src/b.txt": "world\n" } }], codex: [{ verdict: "pass" }] }, extraEnv: { CREW_NETWORK_RETRY_SCALE: "0.01" } });
+  const r = go(s, base());
+  assert.equal(r.state, "ready", JSON.stringify(r));
+  const d = s.calls().filter((x) => x.cli === "dsh");
+  assert.equal(d.length, 2);
+  assert.ok(d[1].resume, JSON.stringify(d[1]));
+  assert.ok(d[1].prompt.includes("网络中断"));
+  s.cleanup();
+});
+
 test("codex 网络错误时整次重跑，重试后审核通过", () => {
   const s = sandbox({ script: { dsh: [{ write: { "src/b.txt": "world\n" } }], codex: [{ net_error: true }, { net_error: true }, { verdict: "pass" }] }, extraEnv: { CREW_NETWORK_RETRY_SCALE: "0.01" } });
   const r = go(s, base());

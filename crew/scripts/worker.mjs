@@ -197,13 +197,14 @@ async function callAgent({ cli, purpose, mode, sessionId, prompt, dir, spec, cwd
     requested = "（ZCode App 里设的默认模型）";
     if (spec && spec.model && spec.model.implementer) warn(`官方 zcode CLI 不能按任务选模型，任务单里的 model.implementer（${spec.model.implementer}）被忽略。`);
   }
-  const built = a.build({ config, mode, sessionId, cwd, prompt, purpose, model, effort, ...files, skipGitCheck: false });
+  let built = a.build({ config, mode, sessionId, cwd, prompt, purpose, model, effort, ...files, skipGitCheck: false });
   const shown = built.args.map((x) => (x === prompt ? "<prompt.md>" : x));
   const started = Date.now();
   let captured = null;
   const snap = purpose === "implement" ? snapshotCrewFiles() : null;
-  const retries = cli === "codex" ? Math.max(0, Number(config.codex.network_retries ?? 0)) : 0;
-  const delays = (config.codex && config.codex.network_retry_delays_s) || [30];
+  const netCfg = cli === "codex" || cli === "dsh" ? config[cli] || {} : {};
+  const retries = Math.max(0, Number(netCfg.network_retries ?? 0));
+  const delays = netCfg.network_retry_delays_s || [30];
   let res;
   let parsed;
   for (let attempt = 0; ; attempt++) {
@@ -244,6 +245,11 @@ async function callAgent({ cli, purpose, mode, sessionId, prompt, dir, spec, cwd
     await new Promise((r) => setTimeout(r, Math.min(5000, Math.max(0, until - Date.now()))));
   }
   if (files.lastMessagePath) rmSync(files.lastMessagePath, { force: true });
+  // dsh：断线前已经有会话就续接它，让它从中断处接着做，不重发整份任务
+  const brokenSid = parsed.sessionId || captured;
+  if (cli === "dsh" && brokenSid) {
+    built = a.build({ config, mode: "resume", sessionId: brokenSid, cwd, prompt: `上一次请求因网络中断（${String(parsed.reason || "").slice(0, 120)}）没有完成。请从中断处继续完成原任务，做完按原来的报告格式汇报。`, purpose, model, effort, ...files, skipGitCheck: false });
+  }
   }
   if (snap) restoreCrewFiles(snap);
   let sid = parsed.sessionId || captured || (mode === "resume" ? sessionId : null);
