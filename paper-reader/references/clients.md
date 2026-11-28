@@ -6,7 +6,7 @@ paper-reader 真身只有一份，位于本 git 仓库的 `90_Meta/Skills/paper-
 ## 安装顺序
 
 1. 同步源码：`git clone --recurse-submodules ...`，或在已有工作区执行 `git pull --recurse-submodules` 与 `git submodule update --init --recursive`。
-2. 创建 Python 3.11 环境，安装 `requirements.txt` 和 `mineru`，再按该版本 CLI 下载并校验模型。
+2. 创建 Python 3.11/3.12 环境，安装 `requirements.txt` 和 `"mineru>=4.0,<5"`，再用 `mineru-kit models download --tier standard --source modelscope`（或低配环境 `--tier basic --small-backend onnx`）下载并校验模型。
 3. 注册 `SKILL.md`。各客户端可以共享同一份源码，不需要复制 skill 目录。
 4. 用一个本地 PDF 跑一次准备流程，确认 bundle 的 `extractor_used` 为 `mineru`。
 
@@ -29,6 +29,11 @@ paper-reader 真身只有一份，位于本 git 仓库的 `90_Meta/Skills/paper-
   ```
 - 安装后需要 `/skills reload` 使其生效。
 - 可参考本仓库 `GeminiSkills/Index.md` 中其它 skill 的登记方式。
+
+## DeepSeek Harness (dsh)
+- 发现路径（用户级）: `~/.dsh/skills/<name>/SKILL.md`；同时也扫描 `~/.agents/skills/`，以及项目根目录下的 `.dsh/skills/`、`.agents/skills/`。
+- 接入: `ln -s <本目录> ~/.dsh/skills/paper-reader`
+- `install_links.sh` 会自动建立该软链；会话刷新后技能即出现在技能目录中。
 
 ## Codex
 - Codex 通过 `~/.codex/AGENTS.md`、项目内 `AGENTS.md` 或已注册的 skills 目录读取说明。

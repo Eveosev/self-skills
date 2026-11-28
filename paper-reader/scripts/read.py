@@ -223,8 +223,18 @@ def main():
     )
     parser.add_argument("source", help="URL(网页 / ArXiv) 或本地 PDF 路径")
     parser.add_argument("--config", help="显式指定 config.json 路径")
-    parser.add_argument("--light", action="store_true", help="强制轻量模式(论文也只做摘要级准备, 跳过 marker)")
-    parser.add_argument("--force-text", action="store_true", help="深度模式下跳过 marker, 仅用摘要/文本")
+    parser.add_argument("--light", action="store_true", help="强制轻量模式(论文也只做摘要级准备, 跳过 MinerU/marker)")
+    parser.add_argument("--force-text", action="store_true", help="深度模式下跳过 MinerU/marker, 仅用摘要/文本")
+    parser.add_argument(
+        "--tier",
+        choices=cfg.VALID_MINERU_TIERS,
+        help="覆盖 MinerU 解析档位: flash / basic / standard(默认) / advanced",
+    )
+    parser.add_argument(
+        "--ocr-mode",
+        choices=cfg.VALID_MINERU_OCR_MODES,
+        help="覆盖 MinerU OCR 模式: auto(默认) / txt / ocr",
+    )
     parser.add_argument("--slug", help="覆盖资产目录名(仅深度模式)")
     parser.add_argument("--category", help="覆盖分类(写入 bundle.category_override)")
     parser.add_argument("--filename", help="覆盖输出文件名(仅深度模式, 便于原地覆盖已有笔记)")
@@ -253,6 +263,8 @@ def main():
                     papers_subdir=args.papers_subdir,
                     filename_override=args.filename,
                     with_llm=args.with_llm,
+                    mineru_tier=args.tier,
+                    mineru_ocr_mode=args.ocr_mode,
                 )
         elif source_type == "local_pdf":
             deep_paper.run_from_local_pdf(
@@ -264,6 +276,8 @@ def main():
                 papers_subdir=args.papers_subdir,
                 filename_override=args.filename,
                 with_llm=args.with_llm,
+                mineru_tier=args.tier,
+                mineru_ocr_mode=args.ocr_mode,
             )
         else:
             run_light_web(args.source, config, with_llm=args.with_llm)

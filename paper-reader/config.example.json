@@ -6,5 +6,9 @@
     "model": "deepseek-chat"
   },
   "mineru_bin": "",
+  "mineru": {
+    "tier": "standard",
+    "ocr_mode": "auto"
+  },
   "marker_bin": ""
 }

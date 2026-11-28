@@ -21,21 +21,33 @@ EXAMPLE_CONFIG_PATH = SKILL_DIR / "config.example.json"
 
 DEFAULT_LLM_BASE_URL = "https://api.deepseek.com/v1"
 DEFAULT_LLM_MODEL = "deepseek-chat"
+DEFAULT_MINERU_TIER = "standard"
+DEFAULT_MINERU_OCR_MODE = "auto"
+VALID_MINERU_TIERS = ("flash", "basic", "standard", "advanced")
+VALID_MINERU_OCR_MODES = ("auto", "txt", "ocr")
 
 PLACEHOLDER_VALUES = {"", "YOUR_API_KEY_HERE", "sk-xxx", "changeme"}
 
+MINERU_BIN_NAMES = ("mineru-kit", "mineru", "magic-pdf")
+
+MINERU_BIN_DIRS = [
+    os.path.expanduser("~/.local/bin"),
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    "/opt/homebrew/anaconda3/envs/pdfparse/bin",
+    "/opt/homebrew/anaconda3/bin",
+    "/opt/homebrew/Caskroom/miniforge/base/bin",
+    os.path.expanduser("~/anaconda3/envs/pdfparse/bin"),
+    os.path.expanduser("~/miniconda3/envs/pdfparse/bin"),
+    os.path.expanduser("~/miniforge3/envs/pdfparse/bin"),
+    os.path.expanduser("~/miniconda3/bin"),
+    os.path.expanduser("~/miniforge3/bin"),
+]
+
 MINERU_BIN_CANDIDATES = [
-    "/opt/homebrew/anaconda3/envs/pdfparse/bin/magic-pdf",
-    "/opt/homebrew/anaconda3/bin/magic-pdf",
-    "/opt/homebrew/Caskroom/miniforge/base/bin/magic-pdf",
-    "/opt/homebrew/bin/magic-pdf",
-    os.path.expanduser("~/anaconda3/envs/pdfparse/bin/magic-pdf"),
-    os.path.expanduser("~/miniconda3/envs/pdfparse/bin/magic-pdf"),
-    os.path.expanduser("~/miniforge3/envs/pdfparse/bin/magic-pdf"),
-    os.path.expanduser("~/miniconda3/bin/magic-pdf"),
-    os.path.expanduser("~/miniforge3/bin/magic-pdf"),
-    os.path.expanduser("~/.local/bin/magic-pdf"),
-    "/usr/local/bin/magic-pdf",
+    os.path.join(directory, name)
+    for directory in MINERU_BIN_DIRS
+    for name in MINERU_BIN_NAMES
 ]
 
 MARKER_BIN_CANDIDATES = [
@@ -224,18 +236,84 @@ def get_openai_client(config: dict):
     return client, settings["model"]
 
 
+def get_mineru_settings(
+    config: dict = None,
+    tier_override: str = None,
+    ocr_mode_override: str = None,
+) -> dict:
+    """
+    解析 MinerU 运行参数。
+    优先级: CLI 覆盖 -> 环境变量(MINERU_TIER / MINERU_OCR_MODE)
+            -> config['mineru'] / 顶层兼容键 -> 默认值(standard / auto)。
+    """
+    config = config or {}
+    mineru_cfg = config.get("mineru") if isinstance(config.get("mineru"), dict) else {}
+
+    tier = (
+        tier_override
+        or os.environ.get("MINERU_TIER")
+        or mineru_cfg.get("tier")
+        or config.get("mineru_tier")
+        or DEFAULT_MINERU_TIER
+    ).strip().lower()
+    if tier not in VALID_MINERU_TIERS:
+        raise ConfigError(
+            f"无效的 MinerU tier: {tier!r}。可选值: {', '.join(VALID_MINERU_TIERS)}"
+        )
+
+    ocr_mode = (
+        ocr_mode_override
+        or os.environ.get("MINERU_OCR_MODE")
+        or mineru_cfg.get("ocr_mode")
+        or config.get("mineru_ocr_mode")
+        or DEFAULT_MINERU_OCR_MODE
+    ).strip().lower()
+    if ocr_mode not in VALID_MINERU_OCR_MODES:
+        raise ConfigError(
+            f"无效的 MinerU ocr_mode: {ocr_mode!r}。可选值: {', '.join(VALID_MINERU_OCR_MODES)}"
+        )
+
+    return {"tier": tier, "ocr_mode": ocr_mode}
+
+
 def find_mineru_binary(config: dict = None) -> str:
     """
-    探测顺序: PATH (mineru-kit/mineru/magic-pdf) -> config['mineru_bin'] -> 常见安装路径。
+    探测顺序:
+      1. 环境变量 MINERU_BIN
+      2. config['mineru_bin']
+      3. skill 本地虚拟环境(.venv/bin) 与 vault 下的 .venv-pdfparse/bin
+      4. PATH (mineru-kit / mineru / magic-pdf)
+      5. 常见安装路径
     找不到返回 None。
     """
-    on_path = shutil.which("mineru-kit") or shutil.which("mineru") or shutil.which("magic-pdf")
-    if on_path:
-        return on_path
+    env_bin = os.environ.get("MINERU_BIN")
+    if env_bin:
+        env_path = Path(env_bin).expanduser()
+        if env_path.exists():
+            return str(env_path)
 
     configured = (config or {}).get("mineru_bin")
-    if configured and Path(configured).exists():
-        return configured
+    if configured:
+        configured_path = Path(configured).expanduser()
+        if configured_path.exists():
+            return str(configured_path)
+
+    local_env_dirs = [SKILL_DIR / ".venv" / "bin"]
+    vault_path = get_vault_path(config)
+    if vault_path:
+        local_env_dirs.append(vault_path / ".venv-pdfparse" / "bin")
+        local_env_dirs.append(vault_path / ".venv" / "bin")
+
+    for bin_dir in local_env_dirs:
+        for name in MINERU_BIN_NAMES:
+            candidate = bin_dir / name
+            if candidate.exists():
+                return str(candidate)
+
+    for name in MINERU_BIN_NAMES:
+        on_path = shutil.which(name)
+        if on_path:
+            return on_path
 
     for candidate in MINERU_BIN_CANDIDATES:
         if candidate and Path(candidate).exists():

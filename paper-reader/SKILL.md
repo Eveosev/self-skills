@@ -5,7 +5,7 @@ description: 抓取并分析论文/博客/网页。当用户给出 URL、ArXiv �
 
 # paper-reader
 
-跨机器、跨客户端(Cursor / Claude Code / Codex / Antigravity / Gemini CLI / WorkBuddy 等)的
+跨机器、跨客户端(Cursor / Claude Code / DeepSeek Harness (dsh) / Codex / Antigravity / Gemini CLI / WorkBuddy 等)的
 阅读分析技能。
 
 **职责分工(重要)**:
@@ -24,17 +24,31 @@ description: 抓取并分析论文/博客/网页。当用户给出 URL、ArXiv �
   精读或记笔记。
 
 ## 前置环境
+推荐使用 Python `>=3.11, <3.15`（推荐 3.12）的独立 `.venv` 安装依赖与 MinerU 4.x，并下载模型（论文精读默认推荐 `standard`，低配/纯 CPU 可用 `basic`）：
+
 ```bash
-uv venv --python 3.11 .venv
+uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -r requirements.txt
-uv pip install --python .venv/bin/python mineru
+uv pip install --python .venv/bin/python -U "mineru>=4.0,<5"
+
+# 推荐：论文精读下载 standard 模型（小模型 + 1.2B VLM）；轻量/纯 CPU 可改 --tier basic --small-backend onnx
+.venv/bin/mineru-kit models download --tier standard --source modelscope
+.venv/bin/mineru-kit models verify --tier standard
+.venv/bin/mineru-kit models show
 ```
-安装后以实际版本帮助为准确认 `mineru`/`mineru-kit` 命令和模型。深度解析没有可用 MinerU 时会降级为"仅摘要"模式，这只用于排查环境；Marker 可作为兼容后备。
+
+MinerU 4.x 解析档位（`--tier`，可通过 CLI `--tier`、环境变量 `MINERU_TIER` 或 `config.local.json` 的 `mineru.tier` 覆盖，默认 `standard`）：
+- `standard`（默认推荐）：小模型 + 1.2B VLM（本机默认 `llama-cpp` GGUF，Apple Silicon 亦可选 `mlx`），兼顾速度与复杂双栏/公式/表格还原。
+- `basic`：仅小模型（`torch` 或 `onnx`），适合低配/纯 CPU 快速解析。
+- `advanced`：更高强度 VLM 语义与图表结构解析。
+- `flash`：纯规则/文本层极速提取，无需大模型，不适合公式密集论文精读。
+
+脚本会自动探测 `.venv/bin/mineru-kit`（及 vault 下 `.venv-pdfparse/bin/`、`PATH`、`mineru_bin` 配置），并自动解码 MinerU 4.x Markdown 中的内联 base64 图片到 `images/` 与 `assets/<slug>/`。深度解析没有可用 MinerU 时会降级为"仅摘要"模式，这只用于排查环境；Marker 可作为兼容后备。
 
 重新阅读已有论文时，可复用同一版本的完整提取缓存（bundle、全文和图片均存在），
 但必须重新阅读全文，并按当前模板核对原 PDF 的 Figure 布局；缓存仅有摘要不满足
-深度精读要求。需要重新提取时，必须检查 MinerU 是否可用（`mineru --version` 或配置的
-`mineru_bin`）。若缺失，应先提示并安装 MinerU。marker 仅作为 MinerU 失败时的
+深度精读要求。需要重新提取时，必须检查 MinerU 是否可用（`mineru-kit models show`、`mineru --version` 或配置的
+`mineru_bin`）。若缺失，应先提示并安装 MinerU 与对应 tier 模型。marker 仅作为 MinerU 失败时的
 兼容回退；两者都不可用时脚本仍会降级为"仅摘要"，但这不满足深度精读要求。
 
 Vault 路径: 环境变量 `NOTES_VAULT` -> config 中的 `obsidian_vault` -> 自动探测
@@ -49,9 +63,12 @@ Vault 路径: 环境变量 `NOTES_VAULT` -> config 中的 `obsidian_vault` -> �
 重新阅读且完整缓存可用时，直接读取现有 bundle 并继续下面的 Agent 步骤：
 
 ```bash
-# 自动判别: ArXiv/本地 PDF -> 深度准备; 普通网页 -> 轻量准备
+# 自动判别: ArXiv/本地 PDF -> 深度准备(默认 MinerU --tier standard); 普通网页 -> 轻量准备
 # 支持 arxiv.org/abs|pdf|html/..., 以及纯 ID
 python scripts/read.py "<URL 或 ArXiv 链接或本地 PDF 路径>"
+
+# 按需指定 MinerU 解析档位 / OCR 模式
+python scripts/read.py "<arxiv-url>" --tier basic --ocr-mode auto
 
 # 强制轻量(论文也只准备摘要, 不跑 MinerU/Marker)
 python scripts/read.py "<arxiv-url>" --light

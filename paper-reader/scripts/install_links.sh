@@ -53,6 +53,7 @@ echo "---"
 
 link_if_possible "$HOME/.cursor/skills" "$HOME/.cursor/skills/paper-reader" "Cursor"
 link_if_possible "$HOME/.claude/skills" "$HOME/.claude/skills/paper-reader" "Claude Code"
+link_if_possible "$HOME/.dsh/skills" "$HOME/.dsh/skills/paper-reader" "DeepSeek Harness (dsh)"
 
 if command -v gemini >/dev/null 2>&1; then
   echo "检测到 gemini CLI, 可执行以下命令接入:"

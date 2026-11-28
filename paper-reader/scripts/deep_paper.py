@@ -15,6 +15,7 @@ marker 未安装或提取失败时自动降级为"仅摘要"模式, 不会中断
 """
 
 import argparse
+import base64
 import datetime
 import json
 import os
@@ -30,7 +31,10 @@ import arxiv
 import config_lib as cfg
 
 ARXIV_ID_RE = re.compile(r'(\d{4}\.\d{4,5})(v\d+)?')
-IMAGE_EXTS = {".jpeg", ".jpg", ".png"}
+IMAGE_EXTS = {".jpeg", ".jpg", ".png", ".webp"}
+INLINE_DATA_IMAGE_RE = re.compile(
+    r"!\[([^\]]*)\]\(data:image/([a-zA-Z0-9.+-]+);base64,([^)]+)\)"
+)
 GITHUB_URL_RE = re.compile(r'https?://(?:www\.)?github\.com/[^\s<>"\']+', re.IGNORECASE)
 GITHUB_RESERVED_OWNERS = {
     "about", "apps", "collections", "contact", "customer-stories", "enterprise",
@@ -344,31 +348,113 @@ def _run_marker_once(marker_bin: str, pdf_path: Path, extracted_root: Path, proc
     return md_candidates[0] if md_candidates else None
 
 
-def run_mineru(mineru_bin: str, pdf_path: Path, extracted_root: Path) -> Path:
+def extract_inline_base64_images(md_path: Path) -> int:
+    """
+    MinerU 4.x `mineru-kit parse --format markdown` 默认将图片以 data URI 内联在
+    Markdown 中。这里将其自动解码落盘到同级 images/ 目录，并改写为相对路径引用，
+    使后续 collect_mineru_images / copy_assets 与离线 Obsidian 笔记无缝衔接。
+    """
+    markdown = md_path.read_text(encoding="utf-8")
+    if "data:image/" not in markdown:
+        return 0
+
+    images_dir = md_path.parent / "images"
+    extracted = 0
+
+    def _replace(match: re.Match) -> str:
+        nonlocal extracted
+        alt_text = match.group(1)
+        raw_type = match.group(2).lower()
+        payload = re.sub(r"\s+", "", match.group(3))
+        ext_map = {"jpeg": "jpg", "jpg": "jpg", "png": "png", "webp": "webp"}
+        ext = ext_map.get(raw_type, raw_type.split("+")[0])
+        try:
+            image_bytes = base64.b64decode(payload)
+        except Exception:
+            return match.group(0)
+        extracted += 1
+        images_dir.mkdir(parents=True, exist_ok=True)
+        filename = f"figure-{extracted:03d}.{ext}"
+        (images_dir / filename).write_bytes(image_bytes)
+        return f"![{alt_text}](images/{filename})"
+
+    updated = INLINE_DATA_IMAGE_RE.sub(_replace, markdown)
+    if extracted > 0:
+        md_path.write_text(updated, encoding="utf-8")
+    return extracted
+
+
+def build_mineru_commands(
+    mineru_bin: str,
+    pdf_path: Path,
+    extracted_root: Path,
+    tier: str = cfg.DEFAULT_MINERU_TIER,
+    ocr_mode: str = cfg.DEFAULT_MINERU_OCR_MODE,
+) -> list:
+    """
+    按二进制名称构造候选命令列表，兼容 MinerU 4.x (mineru-kit / mineru) 与旧版 magic-pdf。
+    """
+    binary_name = Path(mineru_bin).name
+    destination = extracted_root / pdf_path.stem / ocr_mode
+    kit_commands = [
+        [
+            mineru_bin, "parse", str(pdf_path),
+            "--output", str(destination),
+            "--format", "markdown",
+            "--tier", tier,
+            "--ocr-mode", ocr_mode,
+        ],
+        [
+            mineru_bin, "parse", "PDF", str(pdf_path),
+            "--output", str(destination),
+            "--format", "markdown",
+            "--tier", tier,
+            "--ocr-mode", ocr_mode,
+        ],
+        [mineru_bin, "parse", "-p", str(pdf_path), "-o", str(extracted_root)],
+    ]
+    mineru4_cli_command = [
+        mineru_bin, "parse", str(pdf_path),
+        "--output", str(destination / f"{pdf_path.stem}.md"),
+        "--format", "markdown",
+        "--tier", tier,
+        "--pages", "all",
+    ]
+    legacy_command = [
+        mineru_bin, "-p", str(pdf_path), "-o", str(extracted_root), "-m", ocr_mode
+    ]
+
+    if binary_name == "mineru-kit":
+        return kit_commands + [legacy_command]
+    if binary_name == "mineru":
+        return [mineru4_cli_command, legacy_command] + kit_commands
+    return [legacy_command] + kit_commands
+
+
+def run_mineru(
+    mineru_bin: str,
+    pdf_path: Path,
+    extracted_root: Path,
+    tier: str = cfg.DEFAULT_MINERU_TIER,
+    ocr_mode: str = cfg.DEFAULT_MINERU_OCR_MODE,
+) -> Path:
     """
     运行不同代际的 MinerU CLI, 返回生成的 markdown 文件路径。
 
-    MinerU 的 CLI 在不同版本间从 magic-pdf 风格参数迁移到了 mineru-kit
-    子命令。这里保留多个候选命令，避免安装成功后因为 CLI 代际不同而静默降级。
+    优先适配 MinerU 4.x (`mineru-kit parse` / `mineru parse` + `--tier`),
+    并自动把内联 base64 图片提取到同级 `images/` 目录；同时保留旧版 `magic-pdf` 兼容。
     """
     extracted_root.mkdir(parents=True, exist_ok=True)
     before = {p.resolve() for p in extracted_root.rglob("*.md")}
-    binary_name = Path(mineru_bin).name
-    modern_commands = [
-        [mineru_bin, "parse", "PDF", str(pdf_path), "--output", str(extracted_root),
-         "--format", "markdown", "--tier", "basic", "--ocr-mode", "auto"],
-        [mineru_bin, "parse", str(pdf_path), "--output", str(extracted_root),
-         "--format", "markdown", "--tier", "basic", "--ocr-mode", "auto"],
-        [mineru_bin, "parse", "-p", str(pdf_path), "-o", str(extracted_root)],
-    ]
-    legacy_command = [mineru_bin, "-p", str(pdf_path), "-o", str(extracted_root), "-m", "auto"]
-    commands = modern_commands + [legacy_command] if binary_name == "mineru-kit" else [legacy_command] + modern_commands
+    commands = build_mineru_commands(
+        mineru_bin, pdf_path, extracted_root, tier=tier, ocr_mode=ocr_mode
+    )
 
     env = os.environ.copy()
     env["PYTORCH_ENABLE_MPS_FALLBACK"] = "1"
     last_error = ""
     for cmd in commands:
-        print(f"正在运行 MinerU 提取高精文本、公式与图片: {' '.join(cmd)}")
+        print(f"正在运行 MinerU (tier={tier}, ocr={ocr_mode}) 提取高精文本、公式与图片: {' '.join(cmd)}")
         result = subprocess.run(cmd, capture_output=True, text=True, env=env)
         if result.returncode != 0:
             last_error = result.stderr[-500:] or result.stdout[-500:]
@@ -378,7 +464,11 @@ def run_mineru(mineru_bin: str, pdf_path: Path, extracted_root: Path) -> Path:
         if not candidate_mds:
             candidate_mds = list(extracted_root.rglob(f"{pdf_path.stem}*.md"))
         if candidate_mds:
-            return sorted(candidate_mds)[0]
+            md_path = sorted(candidate_mds)[0]
+            extracted_count = extract_inline_base64_images(md_path)
+            if extracted_count:
+                print(f"已从 MinerU Markdown 解码提取 {extracted_count} 张内联图片 -> {md_path.parent / 'images'}")
+            return md_path
 
     if last_error:
         print(f"MinerU 执行失败: {last_error}", file=sys.stderr)
@@ -654,10 +744,15 @@ def prepare_arxiv(
     papers_subdir: str = "20_Papers",
     keep_tmp: bool = False,
     filename_override: str = None,
+    mineru_tier: str = None,
+    mineru_ocr_mode: str = None,
 ) -> dict:
-    """机械准备: 元数据 + PDF/marker/assets。不调用 LLM。返回 bundle dict。"""
+    """机械准备: 元数据 + PDF/MinerU/marker/assets。不调用 LLM。返回 bundle dict。"""
     config = config or cfg.load_config()
     vault_path = cfg.get_vault_path(config)
+    mineru_settings = cfg.get_mineru_settings(
+        config, tier_override=mineru_tier, ocr_mode_override=mineru_ocr_mode
+    )
 
     arxiv_id = parse_arxiv_id(url_or_id)
     meta = fetch_arxiv_metadata(arxiv_id)
@@ -677,7 +772,13 @@ def prepare_arxiv(
 
     if mineru_bin:
         pdf_path = download_pdf(meta["pdf_url"], arxiv_id, tmp_dir)
-        md_path = run_mineru(mineru_bin, pdf_path, extracted_root)
+        md_path = run_mineru(
+            mineru_bin,
+            pdf_path,
+            extracted_root,
+            tier=mineru_settings["tier"],
+            ocr_mode=mineru_settings["ocr_mode"],
+        )
         if md_path and md_path.exists():
             full_text = md_path.read_text(encoding="utf-8")
             full_text_path = md_path
@@ -742,6 +843,8 @@ def prepare_arxiv(
         "extractor_used": extractor_used,
         "marker_used": extractor_used == "marker",
         "mineru_used": extractor_used == "mineru",
+        "mineru_tier": mineru_settings["tier"] if extractor_used == "mineru" else None,
+        "mineru_ocr_mode": mineru_settings["ocr_mode"] if extractor_used == "mineru" else None,
         "note_hint": (
             f"目标路径: {{vault}}/{papers_subdir}/<category>/"
             f"{filename_override or (cfg.sanitize_filename(meta['title']) + '.md')}"
@@ -760,10 +863,15 @@ def prepare_local_pdf(
     category_override: str = None,
     papers_subdir: str = "20_Papers",
     filename_override: str = None,
+    mineru_tier: str = None,
+    mineru_ocr_mode: str = None,
 ) -> dict:
     """本地 PDF 机械准备。不调用 LLM。"""
     config = config or cfg.load_config()
     vault_path = cfg.get_vault_path(config)
+    mineru_settings = cfg.get_mineru_settings(
+        config, tier_override=mineru_tier, ocr_mode_override=mineru_ocr_mode
+    )
 
     pdf_path = Path(pdf_path).resolve()
     if not pdf_path.exists():
@@ -791,7 +899,13 @@ def prepare_local_pdf(
     marker_bin = None if force_text else cfg.find_marker_binary(config)
 
     if mineru_bin:
-        md_path = run_mineru(mineru_bin, pdf_path, extracted_root)
+        md_path = run_mineru(
+            mineru_bin,
+            pdf_path,
+            extracted_root,
+            tier=mineru_settings["tier"],
+            ocr_mode=mineru_settings["ocr_mode"],
+        )
         if md_path and md_path.exists():
             full_text = md_path.read_text(encoding="utf-8")
             full_text_path = md_path
@@ -860,6 +974,8 @@ def prepare_local_pdf(
         "extractor_used": extractor_used,
         "marker_used": extractor_used == "marker",
         "mineru_used": extractor_used == "mineru",
+        "mineru_tier": mineru_settings["tier"] if extractor_used == "mineru" else None,
+        "mineru_ocr_mode": mineru_settings["ocr_mode"] if extractor_used == "mineru" else None,
         "note_hint": (
             f"目标路径: {{vault}}/{papers_subdir}/<category>/"
             f"{filename_override or (cfg.sanitize_filename(meta['title']) + '.md')}"
@@ -917,6 +1033,8 @@ def run(
     keep_tmp: bool = False,
     filename_override: str = None,
     with_llm: bool = False,
+    mineru_tier: str = None,
+    mineru_ocr_mode: str = None,
 ):
     """默认只 prepare; with_llm=True 时再调外部 API 生成笔记。"""
     bundle = prepare_arxiv(
@@ -928,6 +1046,8 @@ def run(
         papers_subdir=papers_subdir,
         keep_tmp=keep_tmp,
         filename_override=filename_override,
+        mineru_tier=mineru_tier,
+        mineru_ocr_mode=mineru_ocr_mode,
     )
     if with_llm:
         return generate_note_from_bundle(bundle, config=config)
@@ -943,6 +1063,8 @@ def run_from_local_pdf(
     papers_subdir: str = "20_Papers",
     filename_override: str = None,
     with_llm: bool = False,
+    mineru_tier: str = None,
+    mineru_ocr_mode: str = None,
 ):
     """本地 PDF: 默认只 prepare; with_llm=True 时再调外部 API 生成笔记。"""
     bundle = prepare_local_pdf(
@@ -953,6 +1075,8 @@ def run_from_local_pdf(
         category_override=category_override,
         papers_subdir=papers_subdir,
         filename_override=filename_override,
+        mineru_tier=mineru_tier,
+        mineru_ocr_mode=mineru_ocr_mode,
     )
     if with_llm:
         return generate_note_from_bundle(bundle, config=config)
@@ -968,7 +1092,17 @@ def main():
     parser.add_argument("--slug", help="覆盖自动生成的资产目录名(assets/<slug>/)")
     parser.add_argument("--category", help="覆盖分类, 直接指定 20_Papers/ 下的子目录名")
     parser.add_argument("--filename", help="覆盖输出文件名(不含目录, 便于原地覆盖已有笔记)")
-    parser.add_argument("--force-text", action="store_true", help="跳过 marker, 强制仅摘要模式")
+    parser.add_argument("--force-text", action="store_true", help="跳过 MinerU/marker, 强制仅摘要模式")
+    parser.add_argument(
+        "--tier",
+        choices=cfg.VALID_MINERU_TIERS,
+        help="覆盖 MinerU 解析档位: flash / basic / standard(默认) / advanced",
+    )
+    parser.add_argument(
+        "--ocr-mode",
+        choices=cfg.VALID_MINERU_OCR_MODES,
+        help="覆盖 MinerU OCR 模式: auto(默认) / txt / ocr",
+    )
     parser.add_argument("--papers-subdir", default="20_Papers", help="论文归档的顶层子目录, 默认 20_Papers")
     parser.add_argument("--keep-tmp", action="store_true", help="保留下载的临时 PDF, 便于调试")
     parser.add_argument(
@@ -991,6 +1125,8 @@ def main():
                 papers_subdir=args.papers_subdir,
                 filename_override=args.filename,
                 with_llm=args.with_llm,
+                mineru_tier=args.tier,
+                mineru_ocr_mode=args.ocr_mode,
             )
         else:
             run(
@@ -1003,6 +1139,8 @@ def main():
                 keep_tmp=args.keep_tmp,
                 filename_override=args.filename,
                 with_llm=args.with_llm,
+                mineru_tier=args.tier,
+                mineru_ocr_mode=args.ocr_mode,
             )
     except cfg.ConfigError as e:
         print(f"配置错误: {e}", file=sys.stderr)

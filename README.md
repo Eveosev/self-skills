@@ -37,33 +37,35 @@ git submodule update --init --recursive
 
 `git submodule update --remote --merge` 会升级子模块指针，属于主动升级操作，不是普通初始化步骤。
 
-### 2. 安装 paper-reader 运行时
+### 2. 安装 paper-reader 运行时（MinerU 4.x 与模型选择）
 
-深度论文解析要求 MinerU。建议使用独立 Python 3.11 环境，避免污染 Agent 或系统 Python：
+深度论文解析推荐使用 MinerU 4.x（Python `>=3.11, <3.15`，推荐 3.12）。建议使用独立 `.venv` 避免污染 Agent 或系统 Python：
 
 ```bash
 cd 90_Meta/Skills/paper-reader
-uv venv --python 3.11 .venv
+uv venv --python 3.12 .venv
 uv pip install --python .venv/bin/python -r requirements.txt
-uv pip install --python .venv/bin/python mineru
+uv pip install --python .venv/bin/python -U "mineru>=4.0,<5"
 ```
 
-不同 MinerU 版本的命令名和模型管理命令可能不同，安装后先确认实际 CLI：
+根据设备条件选择解析档位（`--tier`）并下载校验对应模型：
+
+- **`standard`（学术论文精读默认推荐）**：小模型（Torch/ONNX）+ `MinerU2.5-Pro-2605-1.2B-GGUF` 本地 VLM（Apple Silicon 开箱即用 `torch` + `llama-cpp`，也可选 `--vlm-engine mlx`），复杂双栏、公式和表格还原度显著高于 `basic`。
+- **`basic`（轻量 / 纯 CPU）**：仅下载小模型（`MinerU-4_models_torch` 或 `--small-backend onnx`），占用低、速度快。
+- **`advanced` / `flash`**：`advanced` 为更高强度 VLM 语义与图表结构解析；`flash` 仅做规则文本提取（无需大模型，不适合公式密集论文）。
 
 ```bash
-.venv/bin/mineru --help
-.venv/bin/mineru-kit --help       # 若该版本提供 mineru-kit
-.venv/bin/mineru-models-download --help  # 若该版本提供模型下载器
+# 推荐：下载并校验 standard 模型（国内网络建议 --source modelscope，默认 auto 自动探测 HF/ModelScope）
+.venv/bin/mineru-kit models download --tier standard --source modelscope
+.venv/bin/mineru-kit models verify --tier standard
+.venv/bin/mineru-kit models show
+
+# 轻量 / 纯 CPU 机器：改用 basic + onnx
+# .venv/bin/mineru-kit models download --tier basic --small-backend onnx --source modelscope
+# .venv/bin/mineru-kit models verify --tier basic --small-backend onnx
 ```
 
-如果安装版本提供以下命令，下载并校验 basic 模型；命令不存在时按 `--help` 选择对应入口：
-
-```bash
-.venv/bin/mineru-models-download --tier basic --source modelscope
-.venv/bin/mineru-kit models verify --tier basic
-```
-
-不要把 `magic-pdf` 的旧参数直接复制给新版 `mineru-kit`。
+运行时可通过 `--tier standard|basic|advanced|flash`、`MINERU_TIER` 环境变量或 `config.local.json` 的 `mineru.tier` 覆盖档位，详细选型见 [`paper-reader/README.md`](./paper-reader/README.md)。不要把旧版 `magic-pdf` 参数直接套用到新版 `mineru-kit`。
 
 ### 3. 注册到 Agent 客户端
 
@@ -83,6 +85,7 @@ bash 90_Meta/Skills/paper-reader/scripts/install_links.sh
 | **Google Antigravity** | `~/.gemini/config/skills/<skill-name>` |
 | **Gemini CLI** | `~/.gemini/skills/<skill-name>` |
 | **Anthropic Claude Code** | `~/.claude/skills/<skill-name>` |
+| **DeepSeek Harness (dsh)** | `~/.dsh/skills/<skill-name>`（亦支持 `~/.agents/skills/` 与项目内 `.dsh/skills/`） |
 | **OpenAI Codex CLI** | 在 `AGENTS.md` 中引用 skill；脚本不会覆盖已有规则 |
 
 ---
