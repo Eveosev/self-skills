@@ -297,8 +297,9 @@ export function review(opts) {
       materials = { target: `当前分支相对 \`${opts.base}\` 的改动（\`git diff ${opts.base}...HEAD\`）。` };
       title = `审核相对 ${opts.base} 的改动`;
     } else if (opts.commit) {
-      diff = git(["show", "--no-color", "--stat", "--patch", String(opts.commit)], root).out;
-      materials = { target: `提交 \`${opts.commit}\`（\`git show ${opts.commit}\`）。` };
+      // 合并提交按第一父提交取 diff（干净合并的组合 diff 是空的）
+      diff = git(["show", "--no-color", "--stat", "--patch", "--diff-merges=first-parent", String(opts.commit)], root).out;
+      materials = { target: `提交 \`${opts.commit}\`（\`git show --diff-merges=first-parent ${opts.commit}\`；合并提交按第一父提交看）。` };
       title = `审核提交 ${opts.commit}`;
     } else {
       diff = git(["diff", "--no-color", "HEAD"], root).out;

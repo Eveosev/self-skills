@@ -306,7 +306,8 @@ export const zcode = {
   },
   build({ config, mode, sessionId, cwd, prompt, purpose }) {
     const c = config.zcode;
-    const m = purpose === "ask" ? c.ask_mode || "plan" : c.mode || "build";
+    // 审核和提问都只读：用 plan 模式（crew 还会在审核后还原 worktree 改动）
+    const m = purpose === "ask" || purpose === "review" ? c.ask_mode || "plan" : c.mode || "build";
     const args = ["--cwd", cwd, "--prompt", prompt, "--mode", m, "--json", ...(mode === "resume" && sessionId ? ["--resume", sessionId] : []), ...(c.extra_args || [])];
     return { args, input: null, cwd };
   },

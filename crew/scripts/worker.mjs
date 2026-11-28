@@ -171,6 +171,12 @@ function restoreCrewFiles(snap) {
 
 // ---------------- 调一次 CLI ----------------
 
+// 审核方 CLI：默认 codex；config.reviewer_cli 可临时切到 zcode（例如 codex 额度用完时，payne 2026-11-19 同意）。
+function reviewerCli() {
+  const c = String(config.reviewer_cli || "codex");
+  return c === "zcode" ? "zcode" : "codex";
+}
+
 async function callAgent({ cli, purpose, mode, sessionId, prompt, dir, spec, cwd, timeoutMin, model, effort, onSession }) {
   const a = adapter(cli);
   const bin = a.bin(config);
@@ -414,7 +420,10 @@ async function checkRound(spec, round, { r, before, mainBefore, rd }) {
   assertWorktree();
   // 「有没有改动」只看实现方自己：在验收命令跑之前取指纹
   const after = fingerprint(wt);
-  const noChange = before === after;
+  // 上一轮没通过（比如越界）时改动留在工作区没提交；这一轮实现方不再改也不算「没改动」，
+  // 否则放宽范围后重试会一直卡在「没有任何改动」。
+  const pending = statusEntries(wt).length > 0;
+  const noChange = before === after && !pending;
   const implFiles = changedFiles(wt, st.base_commit);
   const mainChanged = mainStatus(ROOT) !== mainBefore;
   const runFailed = r.ok ? null : `${r.reason}${r.error ? `\n${tail(r.error, 1500)}` : ""}`;
@@ -487,7 +496,7 @@ function commitRound(spec, round) {
 async function reviewTask(spec, round, check, previous, { fresh = false } = {}) {
   const st = state();
   const wt = WT;
-  set({ state: "reviewing", message: `第 ${round} 轮审核中（codex）`, last_review: round });
+  set({ state: "reviewing", message: `第 ${round} 轮审核中（${reviewerCli()}）`, last_review: round });
   const rd = join(DIR, "reviews", String(round));
   const diff = git(["diff", "--no-color", `${st.base_commit}...HEAD`], wt, { allowFail: true }).out;
   const accText = (check ? check.acceptance : []).map((a) => `- ${a.ok ? "通过" : "没通过"}：\`${a.run}\`${a.ok ? "" : `（${a.timedOut ? "超时" : `退出码 ${a.exit}`}）`}`).join("\n");
@@ -499,7 +508,7 @@ async function reviewTask(spec, round, check, previous, { fresh = false } = {}) 
     body: diff.length > 80000 ? `## 改动（太长，只给了前 80KB，其余请自己用 git diff 看）\n\`\`\`diff\n${head(diff, 80000)}\n\`\`\`` : `## 改动\n\`\`\`diff\n${diff}\n\`\`\``,
   };
   const ses = loadSessions(ROOT, ID);
-  const canResume = Boolean(previous && !fresh && config.codex.review_resume && ses.reviewer && ses.reviewer.session_id);
+  const canResume = Boolean(previous && !fresh && config.codex.review_resume && ses.reviewer && ses.reviewer.session_id && (ses.reviewer.cli || "codex") === reviewerCli());
   const prompt = reviewPrompt({ kind: "task", root: ROOT, spec, materials, focus: spec.review.focus, rubric: spec.review.rubric, previous: fresh ? null : previous, resumed: canResume, round });
   return runReview({ rd, prompt, cwd: wt, mode: canResume ? "resume" : "new", sessionId: canResume ? ses.reviewer.session_id : null, spec, round, guardDir: WT });
 }
@@ -537,14 +546,15 @@ async function runReview({ rd, prompt, cwd, mode, sessionId, spec, round, guardD
   const before = guardDir ? fingerprint(guardDir) : null;
   const watchBefore = !guardDir && watchDir ? safeFingerprint(watchDir) : null;
   const started = nowIso();
+  const rcli = reviewerCli();
   const onSession = (sid) =>
     updateSessions(ROOT, ID, (s) => {
-      if (!s.reviewer) s.reviewer = { cli: "codex", session_id: sid, model: {}, history: [] };
+      if (!s.reviewer || s.reviewer.cli !== rcli) s.reviewer = { cli: rcli, session_id: sid, model: {}, history: (s.reviewer && s.reviewer.history) || [] };
       s.reviewer.session_id = sid;
     });
-  const r = await callAgent({ cli: "codex", purpose: "review", mode, sessionId, prompt, dir: rd, spec, cwd, timeoutMin: config.review_timeout_minutes || 20, model: spec && spec.model.reviewer, effort: spec && spec.model.reviewer_effort, onSession });
+  const r = await callAgent({ cli: rcli, purpose: "review", mode, sessionId, prompt, dir: rd, spec, cwd, timeoutMin: config.review_timeout_minutes || 20, model: spec && spec.model.reviewer, effort: spec && spec.model.reviewer_effort, onSession });
   updateSessions(ROOT, ID, (s) => {
-    if (!s.reviewer) s.reviewer = { cli: "codex", session_id: r.sessionId, model: {}, history: [] };
+    if (!s.reviewer) s.reviewer = { cli: rcli, session_id: r.sessionId, model: {}, history: [] };
     s.reviewer.model = r.model;
     s.reviewer.history.push({ round, kind: mode, started, ended: nowIso(), exit: r.exit, reason: r.reason, session_id: r.sessionId });
   });
@@ -671,7 +681,7 @@ async function standaloneReview() {
     const expected = worktreePath(ROOT, config, st.task_ref);
     if (st.guard_dir && st.guard_dir === expected) guardDir = expected;
   }
-  set({ state: "reviewing", message: "审核中（codex）" });
+  set({ state: "reviewing", message: `审核中（${reviewerCli()}）` });
   const rd = join(DIR, "reviews", "1");
   const r = await runReview({ rd, prompt: readText(join(DIR, "review-prompt.md")), cwd: st.cwd, mode: st.resume_session ? "resume" : "new", sessionId: st.resume_session || null, spec: st.spec || null, round: 1, guardDir, watchDir: st.watch_dir || (st.task_ref ? worktreePath(ROOT, config, st.task_ref) : null) });
   if (!r.ok) return finalize("failed", r.reason);
