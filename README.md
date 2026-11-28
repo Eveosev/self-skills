@@ -8,6 +8,7 @@
 
 | 技能名称 (Skill) | 定位与核心功能 | 依赖环境 / 工具 | 典型触发场景 |
 | :--- | :--- | :--- | :--- |
+| **[`crew`](./crew)** | **多 Agent 调度**：Claude 把有明确任务单（目标、范围、验收命令）的实现派给 dsh / zcode，各自在独立 git worktree 里改；codex 只读审核任务改动、代码、方案、PRD、飞书文档，审核正文自由格式。crew 自己跑验收、查越界、自动返工最多 2 轮，记下各家会话 ID 以便续接，合并要人确认；在 bigproj workspace 里自动更新开发交付表 | Node.js 18+（无 npm 依赖）、git、本机的 codex / dsh / zcode CLI | 「把这几个改动派给 dsh 做」「让 codex 审一下这份方案」「并行开三个任务」「任务都怎么样了」；可显式使用 `$crew` |
 | **[`paper-reader`](./paper-reader)** | **深度学术论文/博客研读与知识库沉淀**<br>• 首选 **MinerU**：版面检测、公式识别、表格和图片提取<br>• Marker 作为可选兼容后备<br>• 自动按分类归档至 Obsidian 知识库 (`20_Papers/`) 并同步资产 (`assets/<slug>/`) | Python 3.10+<br>MinerU 运行时<br>`trafilatura`、`requests`、`arxiv` | 提供 arXiv URL、本地 PDF 或学术博客，要求“深度解读”、“整理笔记” |
 | **[`auto-research-llm`](./auto-research-llm)** | **LLM 全流程自动化科研与训练套件**<br>• 数据清洗、Prompt 构造、Tokenization 预处理<br>• 训练全管线：SFT、LoRA/QLoRA、知识蒸馏、DPO、GRPO 等<br>• 评测与权重导出追踪 | PyTorch<br>Transformers<br>TRL / Deepspeed | 需要进行微调实验、强化学习对齐、蒸馏与基准评测 |
 | **[`dataset-to-s3`](./dataset-to-s3)** | **大规模数据集/模型权重 S3 归档工具**<br>• 断点续传、MD5 完整性校验、分片并行上传<br>• 自动生成数据版本元信息 | AWS CLI / MinIO<br>Boto3 | 上传清洗后的数据集、Checkpoint 归档至云端对象存储 |
